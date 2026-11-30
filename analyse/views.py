@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 from .forms import ImportExcelForm
 from .services.importer import importer_fichier_excel
 
+from django.db import transaction
 from django.db.models import Avg, Max, Min, Count, Q
 from .models import (
     AnneeScolaire,
@@ -981,6 +982,41 @@ def dashboard(request):
         "analyse/dashboard.html",
         context
     )
+
+
+def supprimer_donnees_importees(request):
+    """Efface toutes les données importées (résultats, élèves, classes
+    et années scolaires). Action irréversible, réservée à la méthode
+    POST ; la confirmation est demandée côté navigateur."""
+
+    if request.method != "POST":
+        return redirect("dashboard")
+
+    try:
+        with transaction.atomic():
+            # Ordre important : les résultats référencent élèves,
+            # classes et années scolaires.
+            nb_resultats = Resultat.objects.all().delete()[0]
+            nb_eleves = Eleve.objects.all().delete()[0]
+            Classe.objects.all().delete()
+            AnneeScolaire.objects.all().delete()
+
+        messages.success(
+            request,
+            f"Toutes les données importées ont été supprimées "
+            f"({nb_eleves} élèves et {nb_resultats} résultats)."
+        )
+
+    except Exception as e:
+
+        logger.exception("Échec de la suppression des données importées")
+
+        messages.error(
+            request,
+            f"Échec de la suppression : {str(e)}"
+        )
+
+    return redirect("dashboard")
 
 
 def statistiques(request):

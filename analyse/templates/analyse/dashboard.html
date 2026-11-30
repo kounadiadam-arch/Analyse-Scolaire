@@ -144,6 +144,28 @@
         background: var(--d-accent-soft);
     }
 
+    .dash .btn-danger {
+        background: var(--bad);
+        color: #fff;
+    }
+
+    .dash .btn-danger:hover {
+        background: #912018;
+    }
+
+    .dash .import-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+
+    .dash .import-top p {
+        margin: 0;
+    }
+
     .dash .btn:disabled {
         opacity: 0.55;
         cursor: not-allowed;
@@ -886,9 +908,15 @@
         <summary>Importer les résultats</summary>
 
         <div class="import-body">
-            <p class="muted">
-                Sélectionnez votre fichier Excel contenant les résultats scolaires.
-            </p>
+            <div class="import-top">
+                <p class="muted">
+                    Sélectionnez votre fichier Excel contenant les résultats scolaires.
+                </p>
+
+                <button type="submit" form="deleteForm" class="btn btn-danger">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>
+                </button>
+            </div>
 
             <form method="POST" enctype="multipart/form-data" id="importForm">
                 {% csrf_token %}
@@ -907,6 +935,11 @@
                         <div class="upload-progress-bar" id="uploadBar"></div>
                     </div>
                 </div>
+            </form>
+
+            <!-- Suppression de toutes les données importées (bouton dans la ligne ci-dessus) -->
+            <form method="POST" action="{% url 'supprimer_donnees' %}" id="deleteForm">
+                {% csrf_token %}
             </form>
         </div>
     </details>
@@ -1636,6 +1669,23 @@
 })();
 </script>
 
+
+<script>
+/* Confirmation avant la suppression de toutes les données */
+(function () {
+    var form = document.getElementById('deleteForm');
+    if (!form) return;
+
+    form.addEventListener('submit', function (e) {
+        var ok = window.confirm(
+            "Voulez-vous vraiment effacer TOUTES les données importées " +
+            "(élèves, classes, années et résultats) ?\n\n" +
+            "Cette action est définitive et ne peut pas être annulée."
+        );
+        if (!ok) { e.preventDefault(); }
+    });
+})();
+</script>
 
 <script>
 /* Barre de chargement lors de l'import du fichier */

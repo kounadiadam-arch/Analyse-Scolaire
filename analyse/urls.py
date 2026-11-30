@@ -119,6 +119,8 @@ urlpatterns = [
     path("rapports/annuel/",
         views.rapport_annuel,
         name="rapport_annuel"
-        )
-
+        ),
+    path("supprimer-donnees/",
+        views.supprimer_donnees_importees, 
+        name="supprimer_donnees")
 ]
