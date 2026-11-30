@@ -1,4 +1,5 @@
 import io
+import logging
 import re
 import unicodedata
 from datetime import datetime
@@ -25,6 +26,8 @@ from .models import (
     Eleve,
     Resultat,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def render(request, template_name, contexte=None, *args, **kwargs):
@@ -623,6 +626,8 @@ def dashboard(request):
                 )
 
             except Exception as e:
+
+                logger.exception("Échec de l'importation du fichier Excel")
 
                 messages.error(
                     request,
