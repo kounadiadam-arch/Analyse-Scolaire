@@ -1,5 +1,28 @@
+# Environnements virtuels
 env/
 venv/
+.venv/
+
+# Variables d'environnement (ne jamais committer)
+.env
+.env.*
+!.env.example
+
+# Python
 *.pyc
 __pycache__/
+*.pyo
+
+# Base de données locale (la production utilise Neon)
 db.sqlite3
+db.sqlite3-journal
+
+# Fichiers statiques collectés
+staticfiles/
+
+# Sauvegardes et divers
+sauvegardes/
+backup*.json
+*.log
+.DS_Store
+Thumbs.db
