@@ -79,6 +79,9 @@ CHAMPS_RESULTAT = (
 
 TAILLE_LOT = 500
 
+# Garde-fou : au-delà, le fichier est refusé (mémoire et timeout).
+MAX_LIGNES = 10_000
+
 logger = logging.getLogger(__name__)
 
 
@@ -273,20 +276,26 @@ def importer_fichier_excel(fichier) -> dict:
         }
     """
     try:
-        df = pd.read_excel(fichier)
-    except Exception as e:
-        raise ImportExcelError(f"Impossible de lire le fichier Excel : {e}")
+        # nrows borne la lecture : on ne charge jamais plus que le plafond
+        # (+1 pour détecter un fichier trop grand) même si le fichier
+        # contient des centaines de milliers de lignes.
+        df = pd.read_excel(fichier, nrows=MAX_LIGNES + 1)
+    except Exception:
+        logger.warning("Lecture Excel impossible", exc_info=True)
+        raise ImportExcelError(
+            "Impossible de lire le fichier Excel. "
+            "Vérifiez qu'il s'agit d'un fichier .xlsx valide."
+        )
 
     # Nettoyage des noms de colonnes
     df.columns = [nettoyer_colonne(c) for c in df.columns]
 
     valider_colonnes(df)
 
-    # Option de sécurité : limiter la taille
-    MAX_LIGNES = 10_000
     if len(df) > MAX_LIGNES:
         raise ImportExcelError(
-            f"Le fichier contient trop de lignes ({len(df)}). Maximum autorisé : {MAX_LIGNES}."
+            f"Le fichier contient trop de lignes ({len(df)}). "
+            f"Maximum autorisé : {MAX_LIGNES}."
         )
 
     debut = time.monotonic()

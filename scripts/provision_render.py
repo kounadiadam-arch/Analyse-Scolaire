@@ -136,8 +136,6 @@ def env_vars() -> list[dict]:
         {"key": "DATABASE_URL", "value": database_url},
         {"key": "SECRET_KEY", "value": production_secret_key()},
         {"key": "DEBUG", "value": "False"},
-        {"key": "ALLOWED_HOSTS", "value": ".onrender.com"},
-        {"key": "CSRF_TRUSTED_ORIGINS", "value": "https://*.onrender.com"},
         {"key": "PYTHON_VERSION", "value": "3.11.9"},
     ]
 

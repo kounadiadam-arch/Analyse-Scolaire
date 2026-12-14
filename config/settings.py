@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from pathlib import Path
 import os
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -21,22 +22,35 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get(
-    "SECRET_KEY",
-    "django-insecure-analyse-scolaire-cle-de-dev-a-remplacer-en-production",
-)
-
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DEBUG", "False").strip().lower() in {"1", "true", "yes", "on"}
 
 # Render fournit automatiquement le nom d'hôte public du service.
 RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
 
+# Render positionne RENDER=true. On s'en sert pour activer les réglages de
+# production (HTTPS, cookies sécurisés, clé secrète obligatoire) sans
+# casser le développement local.
+EN_PRODUCTION = (
+    os.environ.get("RENDER", "").strip().lower() in {"1", "true", "yes", "on"}
+    or bool(RENDER_EXTERNAL_HOSTNAME)
+)
+
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if EN_PRODUCTION:
+        raise ImproperlyConfigured(
+            "La variable d'environnement SECRET_KEY est obligatoire en production."
+        )
+    SECRET_KEY = (
+        "django-insecure-analyse-scolaire-cle-de-dev-a-remplacer-en-production"
+    )
+
 ALLOWED_HOSTS = [
     h.strip()
     for h in os.environ.get(
-        "ALLOWED_HOSTS", "localhost,127.0.0.1,.onrender.com"
+        "ALLOWED_HOSTS", "localhost,127.0.0.1"
     ).split(",")
     if h.strip()
 ]
@@ -48,13 +62,27 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 CSRF_TRUSTED_ORIGINS = [
     o.strip()
-    for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "https://*.onrender.com").split(",")
+    for o in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
     if o.strip()
 ]
 if RENDER_EXTERNAL_HOSTNAME:
     origin = f"https://{RENDER_EXTERNAL_HOSTNAME}"
     if origin not in CSRF_TRUSTED_ORIGINS:
         CSRF_TRUSTED_ORIGINS.append(origin)
+
+# Durcissement HTTPS / cookies : actif uniquement en production.
+if EN_PRODUCTION:
+    SECURE_SSL_REDIRECT = (
+        os.environ.get("SECURE_SSL_REDIRECT", "True")
+        .strip()
+        .lower()
+        in {"1", "true", "yes", "on"}
+    )
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_HSTS_PRELOAD = False
 
 
 
@@ -139,7 +167,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'fr-fr'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = os.environ.get("TIME_ZONE", "UTC")
 
 USE_I18N = True
 
@@ -149,7 +177,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -157,6 +185,11 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+# Limites d'upload. L'import Excel applique en plus sa propre limite
+# (10 Mo et 10 000 lignes) dans analyse/forms.py et analyse/services/importer.py.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 # WhiteNoise sert les fichiers statiques collectés en production.
 STORAGES = {

@@ -17,7 +17,7 @@ from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 
 from .forms import ImportExcelForm
-from .services.importer import importer_fichier_excel
+from .services.importer import ImportExcelError, importer_fichier_excel
 
 from django.db import transaction
 from django.db.models import Avg, Max, Min, Count, Q
@@ -626,13 +626,23 @@ def dashboard(request):
                     f"ont été importés."
                 )
 
-            except Exception as e:
+            except ImportExcelError as e:
+
+                logger.warning("Import Excel refusé : %s", e)
+
+                messages.error(
+                    request,
+                    f"Échec de l'importation : {e}"
+                )
+
+            except Exception:
 
                 logger.exception("Échec de l'importation du fichier Excel")
 
                 messages.error(
                     request,
-                    f"Échec de l'importation : {str(e)}"
+                    "Échec de l'importation : une erreur interne est survenue. "
+                    "Réessayez ou contactez l'administrateur."
                 )
 
         else:
@@ -652,11 +662,16 @@ def dashboard(request):
     # FILTRES DU DASHBOARD
     # -----------------------------
 
-    annee_id = request.GET.get("annee")
-    classe_id = request.GET.get("classe")
+    annee_id = _id_filtre_valide(request.GET.get("annee"))
+    classe_id = _id_filtre_valide(request.GET.get("classe"))
     trimestre = request.GET.get("trimestre")
     niveau = request.GET.get("niveau")
     recherche = request.GET.get("recherche", "").strip()
+
+    # Le menu « Trimestre » ne propose que les trimestres réellement
+    # importés pour les filtres courants (année / classe / niveau).
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     annees = AnneeScolaire.objects.all().order_by("-nom")
     classes = Classe.objects.all().order_by("nom")
@@ -944,6 +959,8 @@ def dashboard(request):
 
         "niveaux": niveaux_uniques,  # Ajout des niveaux dans le contexte
 
+        "trimestres": trimestres,
+
         "resultats": resultats,
 
         "classement": classement,
@@ -1013,7 +1030,7 @@ def supprimer_donnees_importees(request):
 
         messages.error(
             request,
-            f"Échec de la suppression : {str(e)}"
+            "Échec de la suppression : une erreur interne est survenue."
         )
 
     return redirect("dashboard")
@@ -1029,10 +1046,13 @@ def statistiques(request):
     # FILTRES (identiques à la vue dashboard)
     # -----------------------------
 
-    annee_id = request.GET.get("annee")
-    classe_id = request.GET.get("classe")
+    annee_id = _id_filtre_valide(request.GET.get("annee"))
+    classe_id = _id_filtre_valide(request.GET.get("classe"))
     trimestre = request.GET.get("trimestre")
     niveau = request.GET.get("niveau")
+
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     annees = AnneeScolaire.objects.all().order_by("-nom")
     classes = Classe.objects.all().order_by("nom")
@@ -1143,6 +1163,8 @@ def statistiques(request):
         "trimestre_selectionne": trimestre,
         "niveau_selectionne": niveau,
 
+        "trimestres": trimestres,
+
         "filtres_actifs": filtres_actifs,
         "periode_analysee": periode_analysee,
 
@@ -1167,10 +1189,13 @@ def meilleurs_eleves(request):
     # FILTRES (identiques à la vue dashboard)
     # -----------------------------
 
-    annee_id = request.GET.get("annee")
-    classe_id = request.GET.get("classe")
+    annee_id = _id_filtre_valide(request.GET.get("annee"))
+    classe_id = _id_filtre_valide(request.GET.get("classe"))
     trimestre = request.GET.get("trimestre")
     niveau = request.GET.get("niveau")
+
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     annees = AnneeScolaire.objects.all().order_by("-nom")
     classes = Classe.objects.all().order_by("nom")
@@ -1299,6 +1324,8 @@ def meilleurs_eleves(request):
         "trimestre_selectionne": trimestre,
         "niveau_selectionne": niveau,
 
+        "trimestres": trimestres,
+
         "filtres_actifs": filtres_actifs,
         "periode_analysee": periode_analysee,
 
@@ -1328,17 +1355,69 @@ TRIMESTRE_LABELS = {
 }
 
 
+def _id_filtre_valide(valeur):
+    """Renvoie l'identifiant s'il est numérique, sinon None.
+
+    Évite qu'un paramètre GET malformé (``?annee=abc``) ne provoque une
+    erreur 500 dans l'ORM.
+    """
+
+    return valeur if valeur and str(valeur).isdigit() else None
+
+
+def _trimestres_disponibles(annee_id=None, classe_id=None, niveau=None):
+    """Trimestres réellement importés et exploitables (au moins une
+    moyenne enregistrée), restreints si possible à l'année, la classe
+    ou le niveau sélectionné.
+
+    Une seule requête SQL ; renvoie une liste ordonnée de dictionnaires
+    ``{"code": "T1", "libelle": "Trimestre 1"}`` prête pour le template.
+    """
+
+    qs = Resultat.objects.filter(moyenne_trimestrielle__gt=0)
+
+    annee_id = _id_filtre_valide(annee_id)
+    classe_id = _id_filtre_valide(classe_id)
+
+    if annee_id:
+        qs = qs.filter(annee_scolaire_id=annee_id)
+    if classe_id:
+        qs = qs.filter(classe_id=classe_id)
+    if niveau:
+        qs = qs.filter(classe__niveau=niveau)
+
+    presents = set(qs.values_list("trimestre", flat=True).distinct())
+
+    return [
+        {"code": code, "libelle": libelle}
+        for code, libelle in TRIMESTRE_LABELS.items()
+        if code in presents
+    ]
+
+
+def _trimestre_valide(trimestre, disponibles):
+    """Conserve le trimestre seulement s'il fait partie des trimestres
+    importés ; sinon renvoie None (« tous les trimestres »)."""
+
+    if trimestre and any(t["code"] == trimestre for t in disponibles):
+        return trimestre
+    return None
+
+
 def _preparer_filtres_page(request):
     """Applique les filtres GET sur les résultats et renvoie
     (resultats, contexte) où `contexte` contient tout ce dont le
     formulaire de filtres a besoin (listes, valeurs sélectionnées,
     filtres actifs, période analysée, chaîne de requête)."""
 
-    annee_id = request.GET.get("annee")
-    classe_id = request.GET.get("classe")
+    annee_id = _id_filtre_valide(request.GET.get("annee"))
+    classe_id = _id_filtre_valide(request.GET.get("classe"))
     trimestre = request.GET.get("trimestre")
     niveau = request.GET.get("niveau")
     recherche = request.GET.get("recherche", "").strip()
+
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     annees = AnneeScolaire.objects.all().order_by("-nom")
     classes = Classe.objects.all().order_by("nom")
@@ -1439,6 +1518,8 @@ def _preparer_filtres_page(request):
         "trimestre_selectionne": trimestre,
         "niveau_selectionne": niveau,
         "recherche": recherche,
+
+        "trimestres": trimestres,
 
         "filtres_actifs": filtres_actifs,
         "periode_analysee": periode_analysee,
@@ -2043,10 +2124,13 @@ def exporter_eleves_a_suivre_pdf(request):
 
 def statistiques_matieres(request):
 
-    annee_id = request.GET.get("annee")
-    classe_id = request.GET.get("classe")
+    annee_id = _id_filtre_valide(request.GET.get("annee"))
+    classe_id = _id_filtre_valide(request.GET.get("classe"))
     trimestre = request.GET.get("trimestre")
     niveau = request.GET.get("niveau")  # Nouveau paramètre
+
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     annees = AnneeScolaire.objects.all().order_by("-nom")
     classes = Classe.objects.all().order_by("nom")
@@ -2114,6 +2198,8 @@ def statistiques_matieres(request):
         "annees": annees,
         "classes": classes,
         "niveaux": niveaux_uniques,  # Ajout des niveaux
+
+        "trimestres": trimestres,
 
         "statistiques_matieres":
             statistiques_matieres,
@@ -2367,11 +2453,14 @@ def exporter_eleves_sous_10_excel(request):
     # FILTRES (identiques à la vue dashboard)
     # -----------------------------
 
-    annee_id = request.GET.get("annee")
-    classe_id = request.GET.get("classe")
+    annee_id = _id_filtre_valide(request.GET.get("annee"))
+    classe_id = _id_filtre_valide(request.GET.get("classe"))
     trimestre = request.GET.get("trimestre")
     niveau = request.GET.get("niveau")
     recherche = request.GET.get("recherche", "").strip()
+
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     resultats = Resultat.objects.select_related(
         "eleve",
@@ -2470,11 +2559,14 @@ def exporter_statistiques_excel(request):
     # FILTRES (identiques à la vue dashboard)
     # -----------------------------
 
-    annee_id = request.GET.get("annee")
-    classe_id = request.GET.get("classe")
+    annee_id = _id_filtre_valide(request.GET.get("annee"))
+    classe_id = _id_filtre_valide(request.GET.get("classe"))
     trimestre = request.GET.get("trimestre")
     niveau = request.GET.get("niveau")
     recherche = request.GET.get("recherche", "").strip()
+
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     resultats = Resultat.objects.select_related(
         "eleve",
@@ -5606,10 +5698,13 @@ def _selection_meilleurs_eleves(parametres):
     Renvoie (meilleurs, noms_matieres, annee_obj, classe_obj, niveau,
     trimestre)."""
 
-    annee_id = parametres.get("annee")
-    classe_id = parametres.get("classe")
+    annee_id = _id_filtre_valide(parametres.get("annee"))
+    classe_id = _id_filtre_valide(parametres.get("classe"))
     trimestre = parametres.get("trimestre")
     niveau = parametres.get("niveau")
+
+    trimestres = _trimestres_disponibles(annee_id, classe_id, niveau)
+    trimestre = _trimestre_valide(trimestre, trimestres)
 
     resultats = Resultat.objects.select_related(
         "eleve",

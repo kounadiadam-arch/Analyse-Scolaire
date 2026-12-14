@@ -150,32 +150,16 @@
                 Tous les trimestres
             </option>
 
+            {% for t in trimestres %}
             <option
-                value="T1"
-                {% if trimestre_selectionne == "T1" %}
+                value="{{ t.code }}"
+                {% if trimestre_selectionne == t.code %}
                     selected
                 {% endif %}
             >
-                Trimestre 1
+                {{ t.libelle }}
             </option>
-
-            <option
-                value="T2"
-                {% if trimestre_selectionne == "T2" %}
-                    selected
-                {% endif %}
-            >
-                Trimestre 2
-            </option>
-
-            <option
-                value="T3"
-                {% if trimestre_selectionne == "T3" %}
-                    selected
-                {% endif %}
-            >
-                Trimestre 3
-            </option>
+            {% endfor %}
 
         </select>
 

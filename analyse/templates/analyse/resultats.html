@@ -666,9 +666,9 @@
                 <label for="trimestre">Trimestre</label>
                 <select name="trimestre" id="trimestre">
                     <option value="">Tous les trimestres</option>
-                    <option value="T1" {% if trimestre_selectionne == "T1" %}selected{% endif %}>Trimestre 1</option>
-                    <option value="T2" {% if trimestre_selectionne == "T2" %}selected{% endif %}>Trimestre 2</option>
-                    <option value="T3" {% if trimestre_selectionne == "T3" %}selected{% endif %}>Trimestre 3</option>
+                    {% for t in trimestres %}
+                    <option value="{{ t.code }}" {% if trimestre_selectionne == t.code %}selected{% endif %}>{{ t.libelle }}</option>
+                    {% endfor %}
                 </select>
             </div>
 
