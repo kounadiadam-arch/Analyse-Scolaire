@@ -759,34 +759,10 @@ def dashboard(request):
     # CLASSEMENT + PERFORMANCE
     # -----------------------------
 
-    classement_queryset = resultats.order_by(
-        "-moyenne_trimestrielle",
-        "eleve__nom",
-        "eleve__prenoms",
-    )
+    classement_liste = _classer_resultats(resultats)
 
-    # On prépare le classement complet avant la pagination afin que le
-    # rang reste correct sur toutes les pages.
-    classement_liste = list(classement_queryset)
-
-    for rang, resultat in enumerate(classement_liste, start=1):
-        resultat.rang = rang
-
-        moyenne = resultat.moyenne_trimestrielle
-
-        if moyenne is None:
-            resultat.performance = "À accompagner"
-            resultat.performance_css = "a-accompagner"
-        elif moyenne >= 16:
-            resultat.performance = "Excellent"
-            resultat.performance_css = "excellent"
-        elif moyenne >= 10:
-            resultat.performance = "Satisfaisant"
-            resultat.performance_css = "satisfaisant"
-        else:
-            resultat.performance = "À accompagner"
-            resultat.performance_css = "a-accompagner"
-
+    for resultat in classement_liste:
+        _definir_performance(resultat)
         _attacher_details_matieres(resultat)
 
     total_resultats = len(classement_liste)
@@ -1367,14 +1343,17 @@ def _id_filtre_valide(valeur):
 
 def _trimestres_disponibles(annee_id=None, classe_id=None, niveau=None):
     """Trimestres réellement importés et exploitables (au moins une
-    moyenne enregistrée), restreints si possible à l'année, la classe
-    ou le niveau sélectionné.
+    moyenne enregistrée, 0 inclus), restreints si possible à l'année,
+    la classe ou le niveau sélectionné.
+
+    Une moyenne égale à 0 est un élève « non classé », pas une absence :
+    le trimestre reste donc proposé.
 
     Une seule requête SQL ; renvoie une liste ordonnée de dictionnaires
     ``{"code": "T1", "libelle": "Trimestre 1"}`` prête pour le template.
     """
 
-    qs = Resultat.objects.filter(moyenne_trimestrielle__gt=0)
+    qs = Resultat.objects.filter(moyenne_trimestrielle__isnull=False)
 
     annee_id = _id_filtre_valide(annee_id)
     classe_id = _id_filtre_valide(classe_id)
@@ -1549,8 +1528,12 @@ def _definir_performance(resultat):
     moyenne = resultat.moyenne_trimestrielle
 
     if moyenne is None:
-        resultat.performance = "À accompagner"
-        resultat.performance_css = "a-accompagner"
+        resultat.performance = "—"
+        resultat.performance_css = "non-classe"
+    elif moyenne == 0:
+        # 0 = élève non classé, pas une absence.
+        resultat.performance = "Non classé"
+        resultat.performance_css = "non-classe"
     elif moyenne >= 16:
         resultat.performance = "Excellent"
         resultat.performance_css = "excellent"
@@ -1560,6 +1543,41 @@ def _definir_performance(resultat):
     else:
         resultat.performance = "À accompagner"
         resultat.performance_css = "a-accompagner"
+
+
+def _classer_resultats(resultats):
+    """Trie les résultats et attribue un rang aux seuls élèves classés.
+
+    Une moyenne égale à 0 signifie « non classé » : l'élève reste dans
+    la liste (il n'est pas absent) mais ne reçoit pas de rang. Les
+    résultats sans moyenne (None) sont affichés après, sans rang.
+    """
+
+    liste = list(resultats)
+
+    def cle(resultat):
+        moyenne = resultat.moyenne_trimestrielle
+        return (
+            moyenne is None or moyenne == 0,
+            -(moyenne or 0),
+            resultat.eleve.nom,
+            resultat.eleve.prenoms,
+        )
+
+    liste.sort(key=cle)
+
+    rang = 0
+
+    for resultat in liste:
+        moyenne = resultat.moyenne_trimestrielle
+
+        if moyenne is not None and moyenne > 0:
+            rang += 1
+            resultat.rang = rang
+        else:
+            resultat.rang = None
+
+    return liste
 
 
 # =====================================================================
@@ -1678,16 +1696,9 @@ def resultats_eleves(request):
 
     # ---- Classement (rang calculé avant la pagination) ----
 
-    classement_liste = list(
-        resultats.order_by(
-            "-moyenne_trimestrielle",
-            "eleve__nom",
-            "eleve__prenoms",
-        )
-    )
+    classement_liste = _classer_resultats(resultats)
 
-    for rang, resultat in enumerate(classement_liste, start=1):
-        resultat.rang = rang
+    for resultat in classement_liste:
         _definir_performance(resultat)
         _attacher_details_matieres(resultat)
 
@@ -2507,9 +2518,19 @@ def exporter_eleves_sous_10_excel(request):
 
     ligne_excel = 2
 
-    for rang, resultat in enumerate(eleves_sous_10, start=1):
+    rang = 0
 
-        feuille.cell(row=ligne_excel, column=1, value=rang)
+    for resultat in eleves_sous_10:
+
+        est_classe = resultat.moyenne_trimestrielle not in (None, 0)
+
+        if est_classe:
+            rang += 1
+
+        feuille.cell(
+            row=ligne_excel, column=1,
+            value=rang if est_classe else "-",
+        )
         feuille.cell(row=ligne_excel, column=2, value=resultat.eleve.matricule)
         feuille.cell(row=ligne_excel, column=3, value=resultat.eleve.nom)
         feuille.cell(row=ligne_excel, column=4, value=resultat.eleve.prenoms)
@@ -2518,7 +2539,10 @@ def exporter_eleves_sous_10_excel(request):
         feuille.cell(
             row=ligne_excel,
             column=7,
-            value=float(resultat.moyenne_trimestrielle)
+            value=(
+                float(resultat.moyenne_trimestrielle)
+                if est_classe else "Non classé"
+            )
         )
 
         ligne_excel += 1
@@ -2613,9 +2637,7 @@ def exporter_statistiques_excel(request):
         )
     )
 
-    classement = resultats.order_by(
-        "-moyenne_trimestrielle"
-    )
+    classement = _classer_resultats(resultats)
 
     tableau_statistiques_niveaux = calculer_tableau_statistiques_niveaux(
         resultats
@@ -2700,17 +2722,15 @@ def exporter_statistiques_excel(request):
         ["Rang", "Matricule", "Nom", "Prénoms", "Classe", "Niveau", "Moyenne"]
     )
 
-    rang = 0
-
     for indice, resultat in enumerate(classement, start=2):
 
         moyenne = resultat.moyenne_trimestrielle
-        est_classe = moyenne not in (None, 0)
+        est_classe = resultat.rang is not None
 
-        if est_classe:
-            rang += 1
-
-        feuille_classement.cell(row=indice, column=1, value=rang if est_classe else "-")
+        feuille_classement.cell(
+            row=indice, column=1,
+            value=resultat.rang if est_classe else "-",
+        )
         feuille_classement.cell(row=indice, column=2, value=resultat.eleve.matricule)
         feuille_classement.cell(row=indice, column=3, value=resultat.eleve.nom)
         feuille_classement.cell(row=indice, column=4, value=resultat.eleve.prenoms)
@@ -2831,7 +2851,11 @@ def _evolution(actuelle, precedente):
 
 def _moyenne_classee(resultat):
     """Moyenne trimestrielle d'un résultat, ou None si l'élève n'est
-    pas classé (moyenne absente ou égale à 0)."""
+    pas classé (moyenne absente ou égale à 0).
+
+    Attention : 0 signifie « non classé », pas « absent ». Pour savoir
+    si un trimestre a été importé, tester la présence de la ligne
+    (`moyenne_trimestrielle is not None`)."""
 
     if resultat is None:
         return None
@@ -3842,11 +3866,15 @@ DECISIONS = {
 
 def _ids_annees_completes():
     """Identifiants des années scolaires dont les trois trimestres ont
-    des moyennes enregistrées (une seule requête)."""
+    des moyennes enregistrées (0 inclus : élève non classé), une seule
+    requête."""
 
     lignes = (
         Resultat.objects
-        .filter(trimestre__in=ORDRE_TRIMESTRES, moyenne_trimestrielle__gt=0)
+        .filter(
+            trimestre__in=ORDRE_TRIMESTRES,
+            moyenne_trimestrielle__isnull=False,
+        )
         .order_by()
         .values("annee_scolaire_id")
         .annotate(nb=Count("trimestre", distinct=True))
@@ -3914,9 +3942,12 @@ def _moyenne_simple(valeurs):
 
 def _construire_bilan(annee):
     """Bilan de tous les élèves d'une année scolaire. Renvoie
-    (lignes, incomplets, noms_matieres) :
-      - lignes : élèves ayant les trois moyennes trimestrielles ;
-      - incomplets : élèves à qui il manque au moins un trimestre ;
+    (lignes, incomplets, non_classes, noms_matieres) :
+      - lignes : élèves classés aux trois trimestres ;
+      - incomplets : élèves à qui il manque au moins un trimestre
+        (aucune moyenne enregistrée) ;
+      - non_classes : élèves ayant une moyenne 0 à au moins un
+        trimestre (non classés, mais présents) ;
       - noms_matieres : matières ayant au moins une moyenne annuelle."""
 
     resultats = (
@@ -3936,14 +3967,18 @@ def _construire_bilan(annee):
 
     lignes = []
     incomplets = []
+    non_classes = []
 
     for groupe in par_eleve.values():
 
         trimestres = groupe["trimestres"]
 
-        moyennes = {
-            trim: _moyenne_classee(trimestres.get(trim))
-            for trim in ORDRE_TRIMESTRES
+        # Un trimestre est « présent » dès qu'une moyenne est
+        # enregistrée, y compris 0 : 0 = non classé, pas absence.
+        presents = {
+            trim for trim in ORDRE_TRIMESTRES
+            if trim in trimestres
+            and trimestres[trim].moyenne_trimestrielle is not None
         }
 
         # La classe retenue est celle du trimestre le plus récent.
@@ -3952,13 +3987,30 @@ def _construire_bilan(annee):
             if t in trimestres
         )
 
-        manquants = [t for t, m in moyennes.items() if m is None]
+        manquants = [t for t in ORDRE_TRIMESTRES if t not in presents]
 
         if manquants:
             incomplets.append({
                 "eleve": groupe["eleve"],
                 "classe": dernier.classe,
                 "manquants": manquants,
+            })
+            continue
+
+        moyennes = {
+            trim: _moyenne_classee(trimestres[trim])
+            for trim in ORDRE_TRIMESTRES
+        }
+
+        trimestres_non_classes = [
+            trim for trim in ORDRE_TRIMESTRES if moyennes[trim] is None
+        ]
+
+        if trimestres_non_classes:
+            non_classes.append({
+                "eleve": groupe["eleve"],
+                "classe": dernier.classe,
+                "trimestres": trimestres_non_classes,
             })
             continue
 
@@ -4028,7 +4080,7 @@ def _construire_bilan(annee):
 
     lignes.sort(key=lambda l: (l["classe"].nom, -l["moyenne_annuelle"]))
 
-    return lignes, incomplets, noms_matieres
+    return lignes, incomplets, non_classes, noms_matieres
 
 
 def _donnees_bilan(parametres):
@@ -4052,7 +4104,7 @@ def _donnees_bilan(parametres):
         presents = set(
             Resultat.objects
             .filter(annee_scolaire=derniere_annee,
-                    moyenne_trimestrielle__gt=0)
+                    moyenne_trimestrielle__isnull=False)
             .values_list("trimestre", flat=True)
         )
 
@@ -4079,7 +4131,7 @@ def _donnees_bilan(parametres):
             presents = set(
                 Resultat.objects
                 .filter(annee_scolaire=incomplete,
-                        moyenne_trimestrielle__gt=0)
+                        moyenne_trimestrielle__isnull=False)
                 .values_list("trimestre", flat=True)
             )
 
@@ -4110,7 +4162,7 @@ def _donnees_bilan(parametres):
     decision_filtre = parametres.get("decision", "")
     recherche = parametres.get("recherche", "").strip()
 
-    lignes, incomplets, noms_matieres = _construire_bilan(annee)
+    lignes, incomplets, non_classes, noms_matieres = _construire_bilan(annee)
 
     # ---- Niveaux disponibles (triés : 6e, 5e, ... Terminale) ----
 
@@ -4118,7 +4170,7 @@ def _donnees_bilan(parametres):
         return classe.niveau or "Non renseigné"
 
     niveaux = sorted(
-        {niveau_de(l["classe"]) for l in lignes + incomplets},
+        {niveau_de(l["classe"]) for l in lignes + incomplets + non_classes},
         key=lambda n: _info_tri_niveau(n)[1],
     )
 
@@ -4127,12 +4179,18 @@ def _donnees_bilan(parametres):
         incomplets = [
             i for i in incomplets if niveau_de(i["classe"]) == niveau
         ]
+        non_classes = [
+            i for i in non_classes if niveau_de(i["classe"]) == niveau
+        ]
     else:
         niveau = ""
 
     # Les classes proposées suivent le niveau choisi.
     classes = sorted(
-        {l["classe"].id: l["classe"] for l in lignes + incomplets}.values(),
+        {
+            l["classe"].id: l["classe"]
+            for l in lignes + incomplets + non_classes
+        }.values(),
         key=lambda c: c.nom,
     )
 
@@ -4140,6 +4198,9 @@ def _donnees_bilan(parametres):
         classe_id_int = int(classe_id)
         lignes = [l for l in lignes if l["classe"].id == classe_id_int]
         incomplets = [i for i in incomplets if i["classe"].id == classe_id_int]
+        non_classes = [
+            i for i in non_classes if i["classe"].id == classe_id_int
+        ]
     else:
         classe_id = ""
 
@@ -4147,7 +4208,11 @@ def _donnees_bilan(parametres):
 
     total = len(lignes)
 
-    synthese = {"total": total, "incomplets": len(incomplets)}
+    synthese = {
+        "total": total,
+        "incomplets": len(incomplets),
+        "non_classes": len(non_classes),
+    }
 
     for code in DECISIONS:
         nombre = sum(1 for l in lignes if l["decision"] == code)
@@ -4193,6 +4258,7 @@ def _donnees_bilan(parametres):
         "recherche": recherche,
         "lignes": lignes,
         "incomplets": incomplets,
+        "non_classes": non_classes,
         "noms_matieres": noms_matieres,
         "synthese": synthese,
         "pied": pied,
@@ -4364,6 +4430,8 @@ def _construire_classeur_bilan(donnees):
         (DECISIONS["exclu"], synthese["exclu"], synthese["exclu_pct"]),
         ("Élèves sans bilan (trimestre manquant)",
          synthese["incomplets"], None),
+        ("Élèves non classés (moyenne 0 à un trimestre)",
+         synthese["non_classes"], None),
     ]
 
     for libelle, effectif, pourcentage in lignes_synthese:
@@ -4433,6 +4501,28 @@ def _construire_classeur_bilan(donnees):
                 sans_bilan.cell(row=numero, column=colonne, value=valeur)
 
         _ajuster_largeurs_colonnes(sans_bilan)
+
+    # ---- Feuille 4 : élèves non classés ----
+
+    if donnees["non_classes"]:
+        non_classes = classeur.create_sheet("Non classés")
+
+        _ecrire_entetes(non_classes, [
+            "Matricule", "Nom", "Prénoms", "Classe",
+            "Trimestres non classés",
+        ])
+
+        for numero, item in enumerate(donnees["non_classes"], start=2):
+            for colonne, valeur in enumerate([
+                item["eleve"].matricule,
+                item["eleve"].nom,
+                item["eleve"].prenoms,
+                item["classe"].nom,
+                ", ".join(item["trimestres"]),
+            ], start=1):
+                non_classes.cell(row=numero, column=colonne, value=valeur)
+
+        _ajuster_largeurs_colonnes(non_classes)
 
     tampon = io.BytesIO()
     classeur.save(tampon)
@@ -4605,13 +4695,23 @@ def _generer_pdf_bilan(donnees):
         ]))
         contenu.append(tableau)
 
-    if donnees["incomplets"]:
+    if donnees["incomplets"] or donnees["non_classes"]:
         contenu.append(Spacer(1, 8))
-        contenu.append(p(
-            f"{len(donnees['incomplets'])} élève(s) sans bilan : "
-            "au moins un trimestre manque (liste dans l'export Excel).",
-            petit,
-        ))
+
+        if donnees["incomplets"]:
+            contenu.append(p(
+                f"{len(donnees['incomplets'])} élève(s) sans bilan : "
+                "au moins un trimestre n'a pas de moyenne enregistrée.",
+                petit,
+            ))
+
+        if donnees["non_classes"]:
+            contenu.append(p(
+                f"{len(donnees['non_classes'])} élève(s) non classé(s) : "
+                "moyenne 0 à au moins un trimestre (détail dans l'export "
+                "Excel).",
+                petit,
+            ))
 
     contenu.append(Spacer(1, 4))
     contenu.append(p(
@@ -4750,7 +4850,7 @@ def _annees_bilan_trimestre():
 
     ids = set(
         Resultat.objects
-        .filter(moyenne_trimestrielle__gt=0)
+        .filter(moyenne_trimestrielle__isnull=False)
         .values_list("annee_scolaire_id", flat=True)
         .distinct()
     )
@@ -4766,7 +4866,8 @@ def _construire_bilan_trimestre(annee, trimestre):
     un trimestre :
       - lignes : élèves classés (moyenne > 0), avec rang, évolution,
         situation, performance et détail des matières ;
-      - non_classes : élèves de la période sans moyenne ;
+      - non_classes : élèves de la période sans moyenne classée
+        (moyenne 0 = non classé, ou moyenne absente) ;
       - noms_matieres : matières ayant au moins une note."""
 
     resultats = list(
@@ -4922,7 +5023,7 @@ def _donnees_bilan_trimestre(parametres):
 
     presents = set(
         Resultat.objects
-        .filter(annee_scolaire=annee, moyenne_trimestrielle__gt=0)
+        .filter(annee_scolaire=annee, moyenne_trimestrielle__isnull=False)
         .values_list("trimestre", flat=True)
     )
 

@@ -53,10 +53,11 @@ Les tests couvrent les filtres (trimestres réellement importés, paramètres ma
 
 ## Conventions de données à connaître
 
-- **`moyenne_trimestrielle = 0` signifie « non classé »** : ces lignes sont exclues des moyennes, classements et bilans. Un vrai 0/20 est donc traité comme une absence.
-- **Un trimestre est considéré « importé »** dès qu'au moins un résultat classé (`moyenne > 0`) existe pour ce trimestre ; le menu « Trimestre » ne propose que ceux-là.
+- **`moyenne_trimestrielle = 0` signifie « non classé », pas « absent ».** La ligne existe et l'élève reste compté dans les effectifs ; il apparaît comme « Non classé » dans les listes et bilans. Il est exclu des moyennes, classements et décisions (aucun rang ne lui est attribué).
+- **Absence** = aucune ligne de résultat pour le trimestre (ou moyenne nulle), ce qui rend le trimestre manquant.
+- **Un trimestre est considéré « importé »** dès qu'au moins un résultat avec une moyenne enregistrée existe (0 inclus) ; le menu « Trimestre » ne propose que ceux-là.
 - **Bilan annuel** : moyenne pondérée T1 × 1, T2 × 2, T3 × 2 ; décision de passage à partir de 10, maintien entre 8,5 et 10, exclusion en dessous de 8,5.
-- **Bilan annuel disponible** uniquement lorsque les trois trimestres sont renseignés.
+- **Bilan annuel disponible** uniquement lorsque les trois trimestres sont renseignés (une moyenne 0 compte comme renseignée) ; les élèves non classés sont listés à part, sans décision.
 - `matricule` est unique au niveau global.
 
 ## Sécurité — état actuel

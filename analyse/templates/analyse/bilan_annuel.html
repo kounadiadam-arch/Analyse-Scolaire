@@ -1129,13 +1129,33 @@
             <summary>{{ incomplets|length }} élève{{ incomplets|length|pluralize }} sans bilan (trimestre manquant)</summary>
             <div class="fold-body">
                 <p class="muted">
-                    Ces élèves n'ont pas de moyenne pour tous les trimestres : aucune décision ne peut être calculée.
+                    Ces élèves n'ont pas de moyenne enregistrée pour tous les trimestres : aucune décision ne peut être calculée.
                 </p>
                 <ul>
                     {% for i in incomplets %}
                         <li>
                             <strong>{{ i.eleve.nom }}</strong> {{ i.eleve.prenoms }}
                             ({{ i.classe.nom }}) — manque {{ i.manquants|join:", " }}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </details>
+    {% endif %}
+
+    {% if non_classes %}
+        <details class="fold">
+            <summary>{{ non_classes|length }} élève{{ non_classes|length|pluralize }} non classé{{ non_classes|length|pluralize }} (moyenne 0 à un trimestre)</summary>
+            <div class="fold-body">
+                <p class="muted">
+                    Une moyenne égale à 0 signifie « non classé », pas « absent ».
+                    Ces élèves sont bien présents, mais aucune décision annuelle n'est calculée pour eux.
+                </p>
+                <ul>
+                    {% for i in non_classes %}
+                        <li>
+                            <strong>{{ i.eleve.nom }}</strong> {{ i.eleve.prenoms }}
+                            ({{ i.classe.nom }}) — non classé en {{ i.trimestres|join:", " }}
                         </li>
                     {% endfor %}
                 </ul>

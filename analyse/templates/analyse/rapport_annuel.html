@@ -635,7 +635,7 @@
             </ul>
 
             <p class="report-meta">
-                {{ synthese.total }} élève{{ synthese.total|pluralize }} avec bilan complet{% if synthese.incomplets %} · {{ synthese.incomplets }} sans bilan{% endif %}
+                {{ synthese.total }} élève{{ synthese.total|pluralize }} avec bilan complet{% if synthese.incomplets %} · {{ synthese.incomplets }} sans bilan{% endif %}{% if synthese.non_classes %} · {{ synthese.non_classes }} non classé{{ synthese.non_classes|pluralize }}{% endif %}
             </p>
 
             <div class="report-actions">

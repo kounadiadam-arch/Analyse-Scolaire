@@ -537,6 +537,16 @@
         color: var(--bad);
     }
 
+    .badge-nc {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--neutral-bg);
+        color: var(--neutral);
+        font-size: 12px;
+        font-weight: 700;
+    }
+
     .empty-state {
         margin: 0;
         padding: 10px 0;
@@ -686,6 +696,7 @@
     .performance-badge.excellent      { background: var(--ok-bg);   color: var(--ok); }
     .performance-badge.satisfaisant   { background: var(--info-bg); color: var(--info); }
     .performance-badge.a-accompagner  { background: var(--warn-bg); color: var(--warn); }
+    .performance-badge.non-classe     { background: var(--neutral-bg); color: var(--neutral); }
 
     /* Ligne dépliable des matières */
 
@@ -1148,7 +1159,13 @@
                             <strong>{{ resultat.eleve.nom }} {{ resultat.eleve.prenoms }}</strong>
                             <div class="priority-meta">
                                 {{ resultat.eleve.matricule }} · {{ resultat.classe.nom }} ·
-                                <span class="low-average">{{ resultat.moyenne_trimestrielle|floatformat:2|default:"-" }} / 20</span>
+                                {% if resultat.moyenne_trimestrielle %}
+                                    <span class="low-average">{{ resultat.moyenne_trimestrielle|floatformat:2 }} / 20</span>
+                                {% elif resultat.moyenne_trimestrielle == 0 %}
+                                    <span class="badge-nc">Non classé</span>
+                                {% else %}
+                                    <span class="muted">—</span>
+                                {% endif %}
                             </div>
                         </div>
                     </li>
@@ -1205,8 +1222,14 @@
 
                             <td>{{ resultat.classe.nom }}</td>
 
-                            <td class="moyenne {% if resultat.moyenne_trimestrielle is not None and resultat.moyenne_trimestrielle < seuil %}low-average{% endif %}">
-                                {% if resultat.moyenne_trimestrielle is not None %}{{ resultat.moyenne_trimestrielle|floatformat:2 }}{% else %}—{% endif %}
+                            <td class="moyenne {% if resultat.moyenne_trimestrielle and resultat.moyenne_trimestrielle < seuil %}low-average{% endif %}">
+                                {% if resultat.moyenne_trimestrielle %}
+                                    {{ resultat.moyenne_trimestrielle|floatformat:2 }}
+                                {% elif resultat.moyenne_trimestrielle == 0 %}
+                                    <span class="badge-nc">Non classé</span>
+                                {% else %}
+                                    —
+                                {% endif %}
                             </td>
 
                             <td class="evolution-cell">

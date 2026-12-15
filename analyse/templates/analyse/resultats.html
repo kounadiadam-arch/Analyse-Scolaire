@@ -418,6 +418,17 @@
     .performance-badge.excellent      { background: var(--ok-bg);   color: var(--ok); }
     .performance-badge.satisfaisant   { background: var(--info-bg); color: var(--info); }
     .performance-badge.a-accompagner  { background: var(--warn-bg); color: var(--warn); }
+    .performance-badge.non-classe     { background: var(--neutral-bg); color: var(--neutral); }
+
+    .badge-nc {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--neutral-bg);
+        color: var(--neutral);
+        font-size: 12px;
+        font-weight: 700;
+    }
 
     /* Ligne dépliable des matières */
 
@@ -795,8 +806,14 @@
 
                             <td>{{ resultat.classe.nom }}</td>
 
-                            <td class="moyenne {% if resultat.moyenne_trimestrielle is not None and resultat.moyenne_trimestrielle < seuil %}low-average{% endif %}">
-                                {% if resultat.moyenne_trimestrielle is not None %}{{ resultat.moyenne_trimestrielle|floatformat:2 }}{% else %}—{% endif %}
+                            <td class="moyenne {% if resultat.moyenne_trimestrielle and resultat.moyenne_trimestrielle < seuil %}low-average{% endif %}">
+                                {% if resultat.moyenne_trimestrielle %}
+                                    {{ resultat.moyenne_trimestrielle|floatformat:2 }}
+                                {% elif resultat.moyenne_trimestrielle == 0 %}
+                                    <span class="badge-nc">Non classé</span>
+                                {% else %}
+                                    -
+                                {% endif %}
                             </td>
 
                             <td class="evolution-cell">
